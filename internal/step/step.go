@@ -20,7 +20,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Marcel-Goehn/fliesswerk/internal/git"
 	"github.com/Marcel-Goehn/fliesswerk/internal/harness"
 	"github.com/Marcel-Goehn/fliesswerk/internal/sandbox"
 )
@@ -63,20 +62,6 @@ type Runner struct {
 	Env []string
 	// Sandbox, if set, is where each Step runs.
 	Sandbox sandbox.Sandbox
-}
-
-// Env is what a Step's env gets beyond what it inherits: the
-// non-interactive git env, env (its credentials and project secrets) and
-// the Harness's flags from inv.
-func Env(inv harness.Invocation, env map[string]string) []string {
-	out := slices.Clone(git.NonInteractiveEnv)
-	for k, v := range env {
-		out = append(out, k+"="+v)
-	}
-	for k, v := range inv.Env {
-		out = append(out, k+"="+v)
-	}
-	return out
 }
 
 // Run runs one Step in dir and returns its Outcome. The Step's env is Env
