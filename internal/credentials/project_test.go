@@ -35,17 +35,3 @@ func TestProjectSecretsNameTheOneThatFailed(t *testing.T) {
 		t.Errorf("err = %v, want it to name sandbox.secrets.API_KEY and UNSET", err)
 	}
 }
-
-func TestHooksGetProjectSecrets(t *testing.T) {
-	all := map[string]string{"GH_TOKEN": "g", "DATABASE_URL": "d"}
-
-	if got := credentials.ForHook(all, "sandbox", nil); !maps.Equal(got, all) {
-		t.Errorf("a Sandbox Hook gets %v, want them all", got)
-	}
-	if got := credentials.ForHook(all, "host", []string{"GH_TOKEN"}); !maps.Equal(got, map[string]string{"GH_TOKEN": "g"}) {
-		t.Errorf("a host Hook naming GH_TOKEN gets %v, want only it", got)
-	}
-	if got := credentials.ForHook(all, "host", nil); len(got) != 0 {
-		t.Errorf("a host Hook naming none gets %v, want none", got)
-	}
-}

@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/Marcel-Goehn/fliesswerk/internal/git"
 	"github.com/Marcel-Goehn/fliesswerk/internal/harness"
 	"github.com/Marcel-Goehn/fliesswerk/internal/hook"
+	"github.com/Marcel-Goehn/fliesswerk/internal/procenv"
 	"github.com/Marcel-Goehn/fliesswerk/internal/runlock"
 	"github.com/Marcel-Goehn/fliesswerk/internal/sandbox"
 	"github.com/Marcel-Goehn/fliesswerk/internal/shell"
@@ -41,6 +41,7 @@ type liveCheck struct {
 	values         map[string]any
 	root           string
 	s              *secrets
+	env            procenv.Policy
 	stdout, stderr io.Writer
 }
 
@@ -66,7 +67,7 @@ func (c liveCheck) sandboxLog(line string) {
 // the Run's lock throughout, since connecting clears what the checkout's
 // Sandboxes left and would otherwise pull a running Run's out from under it.
 func checkLive(ctx context.Context, values map[string]any, root string, s *secrets, commands bool, stdout, stderr io.Writer) error {
-	c := liveCheck{values: values, root: root, s: s, stdout: stdout, stderr: stderr}
+	c := liveCheck{values: values, root: root, s: s, env: s.envPolicy(placeOf(values), withholdSecrets(values)), stdout: stdout, stderr: stderr}
 	if !inSandbox(values) {
 		if err := c.checkHarness(ctx, nil, root); err != nil {
 			return err
@@ -274,10 +275,9 @@ func (c liveCheck) checkStart(ctx context.Context, desc harness.Description, sb 
 func (c liveCheck) startHarness(ctx context.Context, desc harness.Description, sb sandbox.Sandbox, dir string, inv harness.Invocation) (out string, timedOut bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, harnessStartTimeout)
 	defer cancel()
-	stepEnv := step.Env(inv, nil)
 	argv, env := inv.Argv, []string(nil)
 	if sb != nil {
-		argv, env = sb.Exec(inv.Argv, stepEnv)
+		argv, env = sb.Exec(inv.Argv, step.WithInvocationEnv(c.env.StartCheck(""), inv))
 		dir = ""
 		defer withCleanupDeadline(ctx, func(ctx context.Context) { _ = sb.KillAll(ctx) })
 	} else {
@@ -295,12 +295,7 @@ func (c liveCheck) startHarness(ctx context.Context, desc harness.Description, s
 				return "", false, err
 			}
 		}
-		unset := slices.Concat(c.s.credentialEnv(), desc.StartCheck.LoginEnv, []string{"HOME", "USERPROFILE"})
-		env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
-			name, _, _ := strings.Cut(kv, "=")
-			return slices.ContainsFunc(unset, func(u string) bool { return strings.EqualFold(u, name) })
-		})
-		env = append(append(env, "HOME="+home, "USERPROFILE="+home), stepEnv...)
+		env = step.WithInvocationEnv(c.env.StartCheck(home), inv)
 	}
 	argv, err = step.Resolve(argv)
 	if err != nil {
@@ -319,7 +314,7 @@ func (c liveCheck) startHarness(ctx context.Context, desc harness.Description, s
 // them all before a Run trips over them.
 func (c liveCheck) runCommands(ctx context.Context, sb sandbox.Sandbox, project, base string) error {
 	setting := hook.Setting{HostDir: c.root, SandboxDir: project, Sandbox: sb, Env: []string{"FLIESSWERK_SANDBOX=probe"}}
-	failed := hook.Run(ctx, setting, hookEntries(c.values, "sandbox_created", c.s), func(o hook.Output) {
+	failed := hook.Run(ctx, setting, hookEntries(c.values, "sandbox_created", c.env), func(o hook.Output) {
 		if o.Err == nil {
 			c.say("sandbox_created: `%s` worked", o.Command)
 			return
@@ -335,7 +330,7 @@ func (c liveCheck) runCommands(ctx context.Context, sb sandbox.Sandbox, project,
 		c.say("no Feedback commands to run: [commands] is empty")
 		return nil
 	}
-	env := verifyEnv(c.values, c.s)
+	env := c.env.FeedbackCommand()
 	var red []string
 	for _, cmd := range cmds {
 		if f := verify.Run(ctx, sb, project, env, step.DefaultTimeout, []verify.Command{cmd}); f != nil {

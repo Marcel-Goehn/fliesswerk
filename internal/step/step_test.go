@@ -16,6 +16,7 @@ import (
 
 	"github.com/Marcel-Goehn/fliesswerk/internal/harness"
 	"github.com/Marcel-Goehn/fliesswerk/internal/harness/claudecode"
+	"github.com/Marcel-Goehn/fliesswerk/internal/procenv"
 	"github.com/Marcel-Goehn/fliesswerk/internal/sandbox"
 	"github.com/Marcel-Goehn/fliesswerk/internal/step"
 )
@@ -70,7 +71,7 @@ func TestAStepRunsInItsDirWithThePromptOnStdin(t *testing.T) {
 	]}`)
 	dir := t.TempDir()
 	var tools []string
-	r := step.Runner{Harness: claudecode.ClaudeCode{}, OnEvent: func(e harness.Event) {
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), OnEvent: func(e harness.Event) {
 		if e.Kind == harness.ToolCall {
 			tools = append(tools, e.Tool)
 		}
@@ -92,7 +93,7 @@ func TestAStepRunsInItsDirWithThePromptOnStdin(t *testing.T) {
 
 func TestAHarnessLingeringAfterItsResultIsKilledAfterTheGrace(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"report": {"outcome": "done", "summary": "ok"}, "linger": "1m"}]}`)
-	r := step.Runner{Harness: claudecode.ClaudeCode{}, Grace: 100 * time.Millisecond}
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), Grace: 100 * time.Millisecond}
 
 	start := time.Now()
 	out := r.Run(context.Background(), newStep("go"), t.TempDir())
@@ -109,7 +110,7 @@ func TestAGrandchildHoldingStdoutIsKilledWithTheHarnessAfterTheGrace(t *testing.
 	withFakeHarness(t, `{"sessions": [{"actions": [{"background": "beat"}],
 		"report": {"outcome": "done", "summary": "ok"}, "linger": "1m"}]}`)
 	dir := t.TempDir()
-	r := step.Runner{Harness: claudecode.ClaudeCode{}, Grace: 100 * time.Millisecond}
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), Grace: 100 * time.Millisecond}
 
 	start := time.Now()
 	out := r.Run(context.Background(), newStep("go"), dir)
@@ -129,7 +130,7 @@ func TestWhatAHarnessLeavesBehindIsKilledWhenItExits(t *testing.T) {
 	dir := t.TempDir()
 
 	start := time.Now()
-	out := step.Runner{Harness: claudecode.ClaudeCode{}}.Run(context.Background(), newStep("go"), dir)
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ()}.Run(context.Background(), newStep("go"), dir)
 
 	if elapsed := time.Since(start); elapsed > 3*time.Second {
 		t.Errorf("the Step took %s; it waited for the leftover process", elapsed)
@@ -147,7 +148,7 @@ func TestOnLinuxAGrandchildThatLeavesTheProcessGroupIsKilledToo(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"actions": [{"background": "beat", "detach": true}],
 		"report": {"outcome": "done", "summary": "ok"}, "linger": "1m"}]}`)
 	dir := t.TempDir()
-	r := step.Runner{Harness: claudecode.ClaudeCode{}, Grace: 100 * time.Millisecond}
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), Grace: 100 * time.Millisecond}
 
 	start := time.Now()
 	r.Run(context.Background(), newStep("go"), dir)
@@ -180,7 +181,7 @@ func TestASilentStepFailsAtTheIdleTimeoutWithItsTree(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"actions": [{"background": "beat"}, {"sleep": "1m"}],
 		"report": {"outcome": "done", "summary": "ok"}}]}`)
 	dir := t.TempDir()
-	r := step.Runner{Harness: claudecode.ClaudeCode{}, IdleTimeout: 500 * time.Millisecond}
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), IdleTimeout: 500 * time.Millisecond}
 
 	start := time.Now()
 	out := r.Run(context.Background(), newStep("go"), dir)
@@ -197,7 +198,7 @@ func TestASilentStepFailsAtTheIdleTimeoutWithItsTree(t *testing.T) {
 func TestAStepThatKeepsTalkingFailsAtTheStepTimeout(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"actions": [{"chatter": "1m"}],
 		"report": {"outcome": "done", "summary": "ok"}}]}`)
-	r := step.Runner{Harness: claudecode.ClaudeCode{}, IdleTimeout: 500 * time.Millisecond, Timeout: 1500 * time.Millisecond}
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), IdleTimeout: 500 * time.Millisecond, Timeout: 1500 * time.Millisecond}
 
 	start := time.Now()
 	out := r.Run(context.Background(), newStep("go"), t.TempDir())
@@ -210,21 +211,25 @@ func TestAStepThatKeepsTalkingFailsAtTheStepTimeout(t *testing.T) {
 	}
 }
 
-func TestEveryStepGetsTheNonInteractiveGitEnv(t *testing.T) {
+func TestTheHarnesssOwnEnvGoesOnTopOfTheBaseEnv(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"report": {"outcome": "done", "summary": "ok"}}]}`)
 	logPath := filepath.Join(t.TempDir(), "log.jsonl")
 	t.Setenv("FWK_FAKE_HARNESS_LOG", logPath)
-	t.Setenv("GIT_EDITOR", "vim")
 
-	out := step.Runner{Harness: claudecode.ClaudeCode{}}.Run(context.Background(), newStep("go"), t.TempDir())
+	s := newStep("go")
+	base := append(os.Environ(), "GIT_PAGER=cat", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=from-the-base")
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: base}.Run(context.Background(), s, t.TempDir())
 
 	if out.Kind != harness.Reported {
 		t.Fatalf("outcome = %+v, want a report", out)
 	}
 	log := readInvocation(t, logPath)
-	for k, v := range map[string]string{"GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": "true", "GIT_PAGER": "cat"} {
+	if log.Env["GIT_PAGER"] != "cat" {
+		t.Errorf("env = %v, want the base env's GIT_PAGER", log.Env)
+	}
+	for k, v := range (claudecode.ClaudeCode{}).Command(s).Env {
 		if log.Env[k] != v {
-			t.Errorf("%s = %q, want %q", k, log.Env[k], v)
+			t.Errorf("%s = %q, want the Harness's own %q", k, log.Env[k], v)
 		}
 	}
 }
@@ -238,11 +243,16 @@ func TestCredentialsGoIntoTheStepEnvNeverItsArgv(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "the-users-own-key")
 
 	const dbURL = "postgres://u:pw@db/app" //nolint:gosec // a made-up secret
-	r := step.Runner{
-		Harness: claudecode.ClaudeCode{},
-		Env:     map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "oauth-secret", "DATABASE_URL": dbURL},
-		Unset:   []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"},
+	names := procenv.Names{
+		Harness:    claudecode.ClaudeCode{}.Describe().RedactEnv,
+		Credential: map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "oauth-secret"},
 	}
+	base := procenv.New(names, procenv.Inputs{
+		Host:    os.Environ(),
+		Project: map[string]string{"DATABASE_URL": dbURL},
+		Place:   procenv.Host,
+	}).Step()
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: base}
 	out := r.Run(context.Background(), newStep("go"), t.TempDir())
 
 	if out.Kind != harness.Reported {
@@ -291,7 +301,7 @@ func TestOnWindowsACmdShimIsFollowedToTheRealExecutable(t *testing.T) {
 	t.Setenv("FWK_FAKE_HARNESS_LOG", logPath)
 
 	s := newStep("go")
-	out := step.Runner{Harness: claudecode.ClaudeCode{}}.Run(context.Background(), s, t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ()}.Run(context.Background(), s, t.TempDir())
 
 	if out.Kind != harness.Reported {
 		t.Fatalf("outcome = %+v, want a report", out)
@@ -328,7 +338,7 @@ func TestACancelledStepIsKilled(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	out := step.Runner{Harness: claudecode.ClaudeCode{}}.Run(ctx, newStep("go"), t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ()}.Run(ctx, newStep("go"), t.TempDir())
 
 	if elapsed := time.Since(start); elapsed > 20*time.Second {
 		t.Fatalf("the Step took %s; it wasn't killed", elapsed)
@@ -341,7 +351,7 @@ func TestACancelledStepIsKilled(t *testing.T) {
 func TestAMissingHarnessFailsTheStep(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
-	out := step.Runner{Harness: claudecode.ClaudeCode{}}.Run(context.Background(), newStep("go"), t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ()}.Run(context.Background(), newStep("go"), t.TempDir())
 
 	if out.Kind != harness.Failed || !strings.Contains(out.Message, "claude") {
 		t.Fatalf("outcome = %+v, want a failure naming the binary", out)
@@ -352,7 +362,7 @@ func TestEveryRawLineOfTheHarnessIsHandedOver(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"actions": [{"text": "working"}], "report": {"outcome": "done", "summary": "ok"}}]}`)
 	var mu sync.Mutex
 	var raw []string
-	r := step.Runner{Harness: claudecode.ClaudeCode{}, OnRaw: func(line []byte) {
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), OnRaw: func(line []byte) {
 		mu.Lock()
 		defer mu.Unlock()
 		raw = append(raw, string(line))
@@ -371,7 +381,7 @@ func TestASilentStepIsWarnedAboutAtHalfTheIdleTimeout(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"actions": [{"sleep": "1m"}], "report": {"outcome": "done", "summary": "ok"}}]}`)
 	var warnings atomic.Int32
 	var after time.Duration
-	r := step.Runner{Harness: claudecode.ClaudeCode{}, IdleTimeout: time.Second, OnIdleWarning: func(silent time.Duration) {
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), IdleTimeout: time.Second, OnIdleWarning: func(silent time.Duration) {
 		after = silent
 		warnings.Add(1)
 	}}
@@ -389,7 +399,7 @@ func TestASilentStepIsWarnedAboutAtHalfTheIdleTimeout(t *testing.T) {
 func TestAStepThatKeepsTalkingGetsNoIdleWarning(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"actions": [{"chatter": "1s"}], "report": {"outcome": "done", "summary": "ok"}}]}`)
 	var warnings atomic.Int32
-	r := step.Runner{Harness: claudecode.ClaudeCode{}, IdleTimeout: 2 * time.Second, OnIdleWarning: func(time.Duration) { warnings.Add(1) }}
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), IdleTimeout: 2 * time.Second, OnIdleWarning: func(time.Duration) { warnings.Add(1) }}
 
 	r.Run(context.Background(), newStep("go"), t.TempDir())
 
@@ -425,7 +435,7 @@ func TestAStepInASandboxGetsOnlyItsOwnEnvAndHasItsLeftoversKilled(t *testing.T) 
 	withFakeHarness(t, `{"sessions": [{"report": {"outcome": "done", "summary": "ok"}}]}`)
 	t.Setenv("SOMETHING_OF_THE_USERS", "stays on the host")
 	sb := &passThrough{}
-	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: map[string]string{"API_TOKEN": "sk-secret"}, Sandbox: sb}
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: []string{"API_TOKEN=sk-secret"}, Sandbox: sb}
 
 	out := r.Run(context.Background(), newStep("hello"), t.TempDir())
 
@@ -436,7 +446,7 @@ func TestAStepInASandboxGetsOnlyItsOwnEnvAndHasItsLeftoversKilled(t *testing.T) 
 		t.Errorf("Sandbox was asked to run %q, want the Harness as the Sandbox knows it", sb.argv)
 	}
 	joined := strings.Join(sb.env, "\n")
-	for _, want := range []string{"API_TOKEN=sk-secret", "GIT_TERMINAL_PROMPT=0"} {
+	for _, want := range []string{"API_TOKEN=sk-secret", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("Sandbox env lacks %q:\n%s", want, joined)
 		}
@@ -455,7 +465,7 @@ func TestAHarnessThatGetsSIGKILLedHasRunOutOfMemory(t *testing.T) {
 	}
 	withFakeHarness(t, `{"sessions": [{"kill": true}]}`)
 
-	out := step.Runner{Harness: claudecode.ClaudeCode{}}.Run(context.Background(), harness.Step{Prompt: "go"}, t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ()}.Run(context.Background(), harness.Step{Prompt: "go"}, t.TempDir())
 
 	if out.Kind != harness.Failed || out.Class != harness.OutOfMemory {
 		t.Errorf("outcome = %+v, want a failure of class %q", out, harness.OutOfMemory)
@@ -465,7 +475,7 @@ func TestAHarnessThatGetsSIGKILLedHasRunOutOfMemory(t *testing.T) {
 func TestAHarnessTheFactoryKillsHasNotRunOutOfMemory(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"actions": [{"sleep": "30s"}]}]}`)
 
-	out := step.Runner{Harness: claudecode.ClaudeCode{}, IdleTimeout: 200 * time.Millisecond}.Run(context.Background(), harness.Step{Prompt: "go"}, t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), IdleTimeout: 200 * time.Millisecond}.Run(context.Background(), harness.Step{Prompt: "go"}, t.TempDir())
 
 	if out.Kind != harness.Failed || out.Class != harness.Other {
 		t.Errorf("outcome = %+v, want a failure of class %q", out, harness.Other)
@@ -477,7 +487,7 @@ func TestAHarnessThatCantStartItsSessionSaysSo(t *testing.T) {
 	t.Setenv("FWK_FAKE_START", "cannot_start")
 	s := (claudecode.ClaudeCode{}).Describe().StartCheck.Step
 
-	out := step.Runner{Harness: claudecode.ClaudeCode{}}.Run(context.Background(), s, t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ()}.Run(context.Background(), s, t.TempDir())
 
 	if out.Kind != harness.Failed || !out.NoSession {
 		t.Errorf("outcome = %+v, want a failure without a session", out)
@@ -487,7 +497,7 @@ func TestAHarnessThatCantStartItsSessionSaysSo(t *testing.T) {
 func TestAMissingHarnessHasNoSession(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
-	out := step.Runner{Harness: claudecode.ClaudeCode{}}.Run(context.Background(), newStep("go"), t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ()}.Run(context.Background(), newStep("go"), t.TempDir())
 
 	if !out.NoSession {
 		t.Errorf("outcome = %+v, want no session", out)
@@ -497,7 +507,7 @@ func TestAMissingHarnessHasNoSession(t *testing.T) {
 func TestAHarnessThatFailsInItsSessionHadOne(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"actions": [{"text": "working"}], "error": "boom"}]}`)
 
-	out := step.Runner{Harness: claudecode.ClaudeCode{}}.Run(context.Background(), newStep("go"), t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ()}.Run(context.Background(), newStep("go"), t.TempDir())
 
 	if out.Kind != harness.Failed || out.NoSession {
 		t.Errorf("outcome = %+v, want a failure in a session", out)
@@ -507,7 +517,7 @@ func TestAHarnessThatFailsInItsSessionHadOne(t *testing.T) {
 func TestAStepTimedOutInItsSessionHadOne(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"actions": [{"text": "working"}, {"sleep": "30s"}]}]}`)
 
-	out := step.Runner{Harness: claudecode.ClaudeCode{}, IdleTimeout: 200 * time.Millisecond}.Run(context.Background(), newStep("go"), t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), IdleTimeout: 200 * time.Millisecond}.Run(context.Background(), newStep("go"), t.TempDir())
 
 	if out.Kind != harness.Failed || out.NoSession {
 		t.Errorf("outcome = %+v, want a failure in a session", out)
@@ -517,7 +527,7 @@ func TestAStepTimedOutInItsSessionHadOne(t *testing.T) {
 func TestASilentHarnessKilledAtTheIdleTimeoutRanMeanwhile(t *testing.T) {
 	withFakeHarness(t, `{"sessions": [{"actions": [{"sleep": "30s"}]}]}`)
 
-	out := step.Runner{Harness: claudecode.ClaudeCode{}, IdleTimeout: 200 * time.Millisecond}.Run(context.Background(), newStep("go"), t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ(), IdleTimeout: 200 * time.Millisecond}.Run(context.Background(), newStep("go"), t.TempDir())
 
 	if out.Kind != harness.Failed || out.NoSession {
 		t.Errorf("outcome = %+v, want a failure that counts as having run", out)
@@ -530,7 +540,7 @@ func TestAHarnessKilledForLackOfMemoryBeforeAnyEventRan(t *testing.T) {
 	}
 	withFakeHarness(t, `{"sessions": [{"kill": true}]}`)
 
-	out := step.Runner{Harness: claudecode.ClaudeCode{}}.Run(context.Background(), newStep("go"), t.TempDir())
+	out := step.Runner{Harness: claudecode.ClaudeCode{}, Env: os.Environ()}.Run(context.Background(), newStep("go"), t.TempDir())
 
 	if out.Class != harness.OutOfMemory || out.NoSession {
 		t.Errorf("outcome = %+v, want an out-of-memory failure that counts as having run", out)

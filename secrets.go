@@ -13,10 +13,9 @@ import (
 
 	"github.com/Marcel-Goehn/fliesswerk/internal/bedrock"
 	"github.com/Marcel-Goehn/fliesswerk/internal/credentials"
-	"github.com/Marcel-Goehn/fliesswerk/internal/git"
 	"github.com/Marcel-Goehn/fliesswerk/internal/harness"
 	"github.com/Marcel-Goehn/fliesswerk/internal/harness/claudecode"
-	"github.com/Marcel-Goehn/fliesswerk/internal/hook"
+	"github.com/Marcel-Goehn/fliesswerk/internal/procenv"
 	"github.com/Marcel-Goehn/fliesswerk/internal/redact"
 	"github.com/Marcel-Goehn/fliesswerk/internal/sandbox"
 	"github.com/Marcel-Goehn/fliesswerk/internal/tracker/github"
@@ -48,14 +47,9 @@ type secrets struct {
 	// trackerToken is empty when the Tracker uses its own login.
 	trackerToken string
 	redactor     *redact.Redactor
-	// hostOnly are variables of the Factory's own env a Step never
-	// inherits: gh's token variables, the project secrets' names and every
-	// variable an `env` source reads. A Step gets a secret only as stepEnv
-	// hands it over.
-	hostOnly []string
-	// harnessEnv are the Harness's credential variables, left out of a
-	// Step's inherited env when a credential is configured.
-	harnessEnv []string
+	// names are the variable names the env policy works from (see
+	// procenv.Names).
+	names procenv.Names
 	// keeper holds the AWS credentials of a running Run, nil for none.
 	keeper *bedrock.Keeper
 	// credentialFile is where a Step with no Sandbox finds the credential
@@ -82,17 +76,20 @@ func resolveSecrets(ctx context.Context, values map[string]any, root string) (*s
 	}
 	r := credentials.Resolver{Root: root, Store: store, Getenv: os.Getenv}
 
-	s := &secrets{redactor: redact.New(), harnessEnv: desc.RedactEnv}
+	s := &secrets{redactor: redact.New(), names: procenv.Names{Harness: desc.RedactEnv}}
+	if desc.StartCheck != nil {
+		s.names.Login = desc.StartCheck.LoginEnv
+	}
 	projectTable, _ := valueAt(values, "sandbox", "secrets").(map[string]any)
-	s.hostOnly = append(s.hostOnly, github.TokenVars...)
+	hostOnly := slices.Clone(github.TokenVars)
 	for name, src := range projectTable {
-		s.hostOnly = append(s.hostOnly, name)
-		s.hostOnly = appendEnvSource(s.hostOnly, src)
+		hostOnly = append(hostOnly, name)
+		hostOnly = appendEnvSource(hostOnly, src)
 	}
 	for _, src := range table {
-		s.hostOnly = appendEnvSource(s.hostOnly, src)
+		hostOnly = appendEnvSource(hostOnly, src)
 	}
-	s.hostOnly = appendEnvSource(s.hostOnly, valueAt(values, "tracker", "token"))
+	s.names.HostOnly = appendEnvSource(hostOnly, valueAt(values, "tracker", "token"))
 	// Credentials the Factory's own env holds are known secrets too, used
 	// or not: an agent could still print them.
 	for _, name := range append(desc.RedactEnv, github.TokenVars...) {
@@ -105,6 +102,7 @@ func resolveSecrets(ctx context.Context, values map[string]any, root string) (*s
 		for _, v := range s.auth.Secrets {
 			s.redactor.Add(v)
 		}
+		s.names.Credential = s.auth.Env
 	}
 	if s.project, err = credentials.ProjectSecrets(ctx, r, projectTable); err != nil {
 		return nil, err
@@ -227,105 +225,36 @@ func (s *secrets) authWarnings(ctx context.Context) []string {
 // secretWarnings warns, for check and for every Run, that the agent gets the
 // project secrets when they aren't withheld.
 func (s *secrets) secretWarnings(values map[string]any) []string {
-	if len(s.project) == 0 || boolAt(values, true, "sandbox", "withhold_secrets") {
+	if len(s.project) == 0 || withholdSecrets(values) {
 		return nil
 	}
 	return []string{"sandbox.withhold_secrets is false: the agent and verify get the project secrets ([sandbox.secrets]), and the agent can read them"}
 }
 
-// stepEnv is what each Step's env gets: the Harness's credential, and the
-// project secrets only unless they are withheld, the user having chosen
-// to let the agent see them. unset are the variables of the Factory's own
-// env a Step must not inherit: every host-only one, and the Harness's
-// credential variables when a configured credential must win over the
-// user's own.
-func (s *secrets) stepEnv(withhold bool) (env map[string]string, unset []string) {
-	env = map[string]string{}
-	unset = append(unset, s.hostOnly...)
-	if !withhold {
-		for k, v := range s.project {
-			env[k] = v
-		}
-	}
-	if s.auth != nil {
-		for k, v := range s.auth.Env {
-			env[k] = v
-		}
-		unset = append(unset, s.harnessEnv...)
-	}
+// envPolicy is the env policy for these secrets, with processes at place
+// and the Project secrets withheld or not, for the host env as it is now.
+func (s *secrets) envPolicy(place procenv.Place, withhold bool) procenv.Policy {
+	return procenv.New(s.names, procenv.Inputs{
+		Host:     os.Environ(),
+		Project:  s.project,
+		Live:     s.liveEnv,
+		Place:    place,
+		Withhold: withhold,
+	})
+}
+
+// liveEnv is the credential env that changes during a Run: the AWS
+// credentials the keeper refreshes and where the credential file is. It is
+// empty until startCredentials has run.
+func (s *secrets) liveEnv() map[string]string {
+	env := map[string]string{}
 	if s.keeper != nil {
 		maps.Copy(env, s.keeper.Env())
 	}
 	if s.credentialFile != "" {
 		env[sandbox.CredentialFileEnv] = s.credentialFile
 	}
-	return env, unset
-}
-
-// commandEnv is the env of the Feedback commands the Factory runs itself.
-// They run the agent's code, so they get no more than the agent's own
-// commands: the Factory's env without host-only variables, and the project
-// secrets unless they are withheld. While they are, the Factory's own env
-// loses any Harness credential too.
-func (s *secrets) commandEnv(withhold bool) []string {
-	unset := slices.Clone(s.hostOnly)
-	if withhold {
-		unset = append(unset, s.harnessEnv...)
-	}
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		name, _, _ := strings.Cut(kv, "=")
-		return slices.ContainsFunc(unset, func(u string) bool { return strings.EqualFold(u, name) })
-	})
-	env = append(env, git.NonInteractiveEnv...)
-	if !withhold {
-		for k, v := range s.project {
-			env = append(env, k+"="+v)
-		}
-	}
 	return env
-}
-
-// hookEnv is the env of a Hook: a Hook gets no credential of the Factory's
-// own and no project secret beyond those ForHook gives it, all of them in
-// the Sandbox and only the ones it names on the host.
-func (s *secrets) hookEnv(where string, names []string) []string {
-	env := s.commandEnv(true)
-	for k, v := range credentials.ForHook(s.project, where, names) {
-		env = append(env, k+"="+v)
-	}
-	return env
-}
-
-// sandboxCommandEnv is commandEnv for a command in a Sandbox, where nothing of the host's env goes in.
-func (s *secrets) sandboxCommandEnv(withhold bool) []string {
-	env := slices.Clone(git.NonInteractiveEnv)
-	if !withhold {
-		for k, v := range s.project {
-			env = append(env, k+"="+v)
-		}
-	}
-	return env
-}
-
-// sandboxHookEnv is the env of a Hook in a Sandbox: every
-// project secret, as ForHook gives any Hook in a Sandbox.
-func (s *secrets) sandboxHookEnv() []string {
-	env := slices.Clone(git.NonInteractiveEnv)
-	for k, v := range credentials.ForHook(s.project, hook.Sandbox, nil) {
-		env = append(env, k+"="+v)
-	}
-	return env
-}
-
-// credentialEnv are the variables that hold credentials in a Step or Hook.
-func (s *secrets) credentialEnv() []string {
-	names := slices.Concat(s.harnessEnv, s.hostOnly)
-	if s.auth != nil {
-		for k := range s.auth.Env {
-			names = append(names, k)
-		}
-	}
-	return names
 }
 
 // redacted are stdout and stderr behind the redactor.
