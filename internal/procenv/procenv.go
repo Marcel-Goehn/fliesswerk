@@ -74,6 +74,36 @@ func New(names Names, in Inputs) Policy {
 	return Policy{names: names, in: in}
 }
 
+// Step is the env of a Step, before the Harness's own invocation env: git's
+// env, the configured credential, the Project secrets unless they are
+// withheld, and the live credential env, read anew on each call because the
+// keeper's credentials rotate during a Run. On the host it starts from the
+// host env without host-only variables, and without the Harness's
+// credential variables when a credential is configured, so the configured
+// one wins over the user's own. With none configured, the user's own login
+// stays, even while the secrets are withheld (see
+// https://github.com/Marcel-Goehn/fliesswerk/issues/178).
+func (p Policy) Step() []string {
+	var env []string
+	if p.in.Place == Host {
+		unset := p.names.HostOnly
+		if p.in.Credential != nil {
+			unset = slices.Concat(unset, p.names.Harness)
+		}
+		env = p.hostWithout(unset)
+	}
+	env = append(env, git.NonInteractiveEnv...)
+	added := map[string]string{}
+	if !p.in.Withhold {
+		maps.Copy(added, p.in.Project)
+	}
+	maps.Copy(added, p.in.Credential)
+	if p.in.Live != nil {
+		maps.Copy(added, p.in.Live())
+	}
+	return appendVars(env, added)
+}
+
 // FeedbackCommand is the env of the Feedback commands the Factory runs
 // itself. They run the agent's code, so they get no more than the agent's
 // own commands: on the host the host env without host-only variables, and

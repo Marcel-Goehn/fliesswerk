@@ -231,30 +231,6 @@ func (s *secrets) secretWarnings(values map[string]any) []string {
 	return []string{"sandbox.withhold_secrets is false: the agent and verify get the project secrets ([sandbox.secrets]), and the agent can read them"}
 }
 
-// stepEnv is what each Step's env gets: the Harness's credential, and the
-// project secrets only unless they are withheld, the user having chosen
-// to let the agent see them. unset are the variables of the Factory's own
-// env a Step must not inherit: every host-only one, and the Harness's
-// credential variables when a configured credential must win over the
-// user's own.
-func (s *secrets) stepEnv(withhold bool) (env map[string]string, unset []string) {
-	env = map[string]string{}
-	unset = append(unset, s.names.HostOnly...)
-	if !withhold {
-		for k, v := range s.project {
-			env[k] = v
-		}
-	}
-	if s.auth != nil {
-		for k, v := range s.auth.Env {
-			env[k] = v
-		}
-		unset = append(unset, s.names.Harness...)
-	}
-	maps.Copy(env, s.liveEnv())
-	return env, unset
-}
-
 // liveEnv is the credential env that changes during a Run: the AWS
 // credentials the keeper refreshes and where the credential file is. It is
 // empty until startCredentials has run.

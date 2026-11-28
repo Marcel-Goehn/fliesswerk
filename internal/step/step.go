@@ -56,15 +56,12 @@ type Runner struct {
 	// OnIdleWarning, if set, is called when a Step has been silent for half
 	// its idle timeout, with how long that is.
 	OnIdleWarning func(silent time.Duration)
-	// Env is added to each Step's env when it starts: the credentials and
-	// project secrets the Step gets. They never go into argv.
-	Env map[string]string
-	// Unset are variables left out of the Factory's own env, so that a
-	// credential of the user's own can't win over the configured one.
-	Unset []string
-	// Sandbox, if set, is where each Step runs. Nothing of the Factory's own
-	// env goes in: only the non-interactive git env, Env and the Harness's
-	// flags.
+	// Env is each Step's base env, final for where it runs (see
+	// procenv.Policy.Step): with its credentials and project secrets, which
+	// never go into argv. A Step gets nothing of the Factory's own env
+	// beyond it.
+	Env []string
+	// Sandbox, if set, is where each Step runs.
 	Sandbox sandbox.Sandbox
 }
 
@@ -82,24 +79,20 @@ func Env(inv harness.Invocation, env map[string]string) []string {
 	return out
 }
 
-// Run runs one Step in dir and returns its Outcome. The Step's env is the
-// Factory's own without Unset, plus the non-interactive git env, Env and
-// the Harness's flags; its stdin is the prompt, then closed. With a Sandbox
-// it runs there instead, in the Sandbox's own project directory, and dir is
-// unused.
+// Run runs one Step in dir and returns its Outcome. The Step's env is Env
+// plus the Harness's flags; its stdin is the prompt, then closed. With a
+// Sandbox it runs there instead, in the Sandbox's own project directory,
+// and dir is unused.
 func (r Runner) Run(ctx context.Context, s harness.Step, dir string) harness.Outcome {
 	inv := r.Harness.Command(s)
-	stepEnv := Env(inv, r.Env)
-	argv, env, start := inv.Argv, []string(nil), startTree
+	env := slices.Clone(r.Env)
+	for k, v := range inv.Env {
+		env = append(env, k+"="+v)
+	}
+	argv, start := inv.Argv, startTree
 	if r.Sandbox != nil {
-		argv, env = r.Sandbox.Exec(inv.Argv, stepEnv)
+		argv, env = r.Sandbox.Exec(inv.Argv, env)
 		dir, start = "", startClient
-	} else {
-		env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
-			name, _, _ := strings.Cut(kv, "=")
-			return slices.ContainsFunc(r.Unset, func(u string) bool { return strings.EqualFold(u, name) })
-		})
-		env = append(env, stepEnv...)
 	}
 	argv, err := Resolve(argv)
 	if err != nil {

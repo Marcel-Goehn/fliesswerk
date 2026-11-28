@@ -380,7 +380,7 @@ func factoryOptions(values map[string]any, root, only string, tr tracker.Tracker
 		CannotDoLabel:  stringAt(values, defaultCannotDoLabel, "tracker", "cannot_do_label"),
 		MaxParallel:    maxParallel(values),
 		MaxIterations:  intAt(values, defaultMaxIterations, "max_iterations"),
-		RunStep:        stepRunner(values, s, log),
+		RunStep:        stepRunner(values, s, env, log),
 		AuthFix:        s.authRejectedFix(),
 		Review:         boolAt(values, true, "steps", "review", "enabled"),
 		Verify:         verifyCommands(values),
@@ -448,19 +448,17 @@ func secretsForRun(values map[string]any, root string, stderr io.Writer) (s *sec
 // credentials in its env. It logs a line per tool call, the agent's text,
 // a warning at half the idle timeout and the Step's end line, and records
 // the attempt's prompt and raw output.
-func stepRunner(values map[string]any, sec *secrets, log *runlog.Log) func(context.Context, factory.Step) harness.Outcome {
-	withhold := boolAt(values, true, "sandbox", "withhold_secrets")
+func stepRunner(values map[string]any, sec *secrets, env procenv.Policy, log *runlog.Log) func(context.Context, factory.Step) harness.Outcome {
 	return func(ctx context.Context, req factory.Step) harness.Outcome {
-		// Only here: what a Step gets is settled once the Run has started.
-		env, unset := sec.stepEnv(withhold)
 		settings := settingsOf(values, req.Name)
 		attempt := log.Attempt(req.Ticket.ID.Branch, req.Name, req.Prompt)
 		defer attempt.Close()
 		r := step.Runner{
-			Harness:     settings.harness,
-			Sandbox:     req.Sandbox,
-			Env:         env,
-			Unset:       unset,
+			Harness: settings.harness,
+			Sandbox: req.Sandbox,
+			// Asked anew for each Step: the live credentials rotate during
+			// a Run.
+			Env:         env.Step(),
 			IdleTimeout: settings.idleTimeout,
 			Timeout:     settings.timeout,
 			OnRaw:       attempt.Raw,

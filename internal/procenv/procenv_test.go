@@ -118,6 +118,92 @@ func TestEnvOfTheFactorysOwnCommands(t *testing.T) {
 	}
 }
 
+func TestEnvOfAStep(t *testing.T) {
+	live := []string{"AWS_SESSION_TOKEN=live"}
+	cfg := []string{"ANTHROPIC_API_KEY=cfg-key"}
+	noLeak := []string{"GH_TOKEN", "SRC_VAR"}
+	rows := []struct {
+		name                 string
+		place                procenv.Place
+		withhold, credential bool
+		want                 [][]string
+		absent               []string
+	}{
+		{"host, credential, secrets shared", procenv.Host, false, true,
+			[][]string{hostNoHarness, gitEnv, allProject, cfg, live}, noLeak},
+		{"host, credential, secrets withheld", procenv.Host, true, true,
+			[][]string{hostNoHarness, gitEnv, cfg, live}, append([]string{"DB_PASS", "API_TOKEN"}, noLeak...)},
+		// https://github.com/Marcel-Goehn/fliesswerk/issues/178: with no
+		// configured credential, a host Step keeps the user's own Harness
+		// login (ANTHROPIC_API_KEY=host-key), even while the secrets are
+		// withheld, unlike a host Feedback command.
+		{"host, no credential, secrets shared (#178)", procenv.Host, false, false,
+			[][]string{hostFiltered, gitEnv, allProject, live}, noLeak},
+		{"host, no credential, secrets withheld (#178)", procenv.Host, true, false,
+			[][]string{hostFiltered, gitEnv, live}, append([]string{"DB_PASS", "API_TOKEN"}, noLeak...)},
+		{"Sandbox, credential, secrets shared", procenv.Sandbox, false, true,
+			[][]string{gitEnv, allProject, cfg, live}, append([]string{"PATH", "HOME"}, noLeak...)},
+		{"Sandbox, credential, secrets withheld", procenv.Sandbox, true, true,
+			[][]string{gitEnv, cfg, live}, append([]string{"PATH", "HOME", "DB_PASS", "API_TOKEN"}, noLeak...)},
+		{"Sandbox, no credential, secrets shared", procenv.Sandbox, false, false,
+			[][]string{gitEnv, allProject, live}, append([]string{"PATH", "HOME", "ANTHROPIC_API_KEY"}, noLeak...)},
+		{"Sandbox, no credential, secrets withheld", procenv.Sandbox, true, false,
+			[][]string{gitEnv, live}, append([]string{"PATH", "HOME", "ANTHROPIC_API_KEY", "DB_PASS", "API_TOKEN"}, noLeak...)},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			got := policy(r.place, r.withhold, r.credential).Step()
+			if want := slices.Concat(r.want...); !sameSet(got, want) {
+				t.Errorf("env = %q, want %q", got, want)
+			}
+			for _, name := range r.absent {
+				if has(got, name) {
+					t.Errorf("env has %s: %q", name, got)
+				}
+			}
+		})
+	}
+}
+
+func TestAStepReadsTheLiveCredentialEnvOnEachCall(t *testing.T) {
+	for _, place := range []procenv.Place{procenv.Host, procenv.Sandbox} {
+		token := ""
+		p := procenv.New(names, procenv.Inputs{
+			Host:  hostEnv,
+			Place: place,
+			Live: func() map[string]string {
+				if token == "" {
+					return nil
+				}
+				return map[string]string{"AWS_SESSION_TOKEN": token}
+			},
+		})
+		if got := p.Step(); has(got, "AWS_SESSION_TOKEN") {
+			t.Errorf("place %v before the credentials started: env = %q, want no live credential", place, got)
+		}
+		token = "first"
+		if got := p.Step(); !slices.Contains(got, "AWS_SESSION_TOKEN=first") {
+			t.Errorf("place %v: env = %q, want the first token", place, got)
+		}
+		token = "rotated"
+		if got := p.Step(); !slices.Contains(got, "AWS_SESSION_TOKEN=rotated") || slices.Contains(got, "AWS_SESSION_TOKEN=first") {
+			t.Errorf("place %v: env = %q, want only the rotated token", place, got)
+		}
+	}
+}
+
+func TestInAStepTheLiveCredentialEnvWinsOverTheConfiguredOne(t *testing.T) {
+	p := procenv.New(names, procenv.Inputs{
+		Project:    map[string]string{"X": "project"},
+		Credential: map[string]string{"X": "credential", "Y": "credential"},
+		Live:       func() map[string]string { return map[string]string{"Y": "live"} },
+		Place:      procenv.Sandbox,
+	})
+	if got, want := p.Step(), slices.Concat(gitEnv, []string{"X=credential", "Y=live"}); !sameSet(got, want) {
+		t.Errorf("env = %q, want %q", got, want)
+	}
+}
+
 func TestAHostHookGetsNoProjectSecretItDoesntName(t *testing.T) {
 	for _, named := range [][]string{nil, {"NOT_A_SECRET"}} {
 		got := policy(procenv.Host, false, false).Hook(hook.Host, named)
