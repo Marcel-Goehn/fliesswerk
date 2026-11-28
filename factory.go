@@ -17,6 +17,7 @@ import (
 	"github.com/Marcel-Goehn/fliesswerk/internal/factory"
 	"github.com/Marcel-Goehn/fliesswerk/internal/harness"
 	"github.com/Marcel-Goehn/fliesswerk/internal/hook"
+	"github.com/Marcel-Goehn/fliesswerk/internal/procenv"
 	"github.com/Marcel-Goehn/fliesswerk/internal/runlock"
 	"github.com/Marcel-Goehn/fliesswerk/internal/runlog"
 	"github.com/Marcel-Goehn/fliesswerk/internal/sandbox"
@@ -127,7 +128,7 @@ func runFactory(values map[string]any, root, only string, view runView, stdout, 
 	if tr, err := newTracker(values, s.trackerToken); err != nil {
 		res.Stopped = &factory.SetupError{Msg: err.Error()}
 	} else {
-		opts := factoryOptions(values, root, only, tracker.Redacted(tr, s.redactor.String), s, log)
+		opts := factoryOptions(values, root, only, tracker.Redacted(tr, s.redactor.String), s, envPolicy(values, s), log)
 		opts.Drain = drain
 		sandboxes := newSandboxes(values, root, kind, s, log.ID(), func(line string) {
 			kind := runlog.Event
@@ -368,7 +369,7 @@ func preflight(ctx context.Context, tr tracker.Tracker, values map[string]any, s
 }
 
 // factoryOptions are the Options of a Run with this config.
-func factoryOptions(values map[string]any, root, only string, tr tracker.Tracker, s *secrets, log *runlog.Log) factory.Options {
+func factoryOptions(values map[string]any, root, only string, tr tracker.Tracker, s *secrets, env procenv.Policy, log *runlog.Log) factory.Options {
 	return factory.Options{
 		Tracker:        tr,
 		Root:           root,
@@ -383,7 +384,7 @@ func factoryOptions(values map[string]any, root, only string, tr tracker.Tracker
 		AuthFix:        s.authRejectedFix(),
 		Review:         boolAt(values, true, "steps", "review", "enabled"),
 		Verify:         verifyCommands(values),
-		VerifyEnv:      verifyEnv(values, s),
+		VerifyEnv:      env.FeedbackCommand(),
 		VerifyTimeout:  step.DefaultTimeout,
 		Log:            log.Write,
 		LinkBlockerFix: tr.Describe().LinkBlockerFix,
@@ -396,10 +397,10 @@ func factoryOptions(values map[string]any, root, only string, tr tracker.Tracker
 		RunID:          log.ID(),
 		Only:           only,
 		Hooks: factory.Hooks{
-			RunStart:       hookEntries(values, "run_start", s),
-			SandboxCreated: hookEntries(values, "sandbox_created", s),
-			SpecFinished:   hookEntries(values, "spec_finished", s),
-			RunEnd:         hookEntries(values, "run_end", s),
+			RunStart:       hookEntries(values, "run_start", env),
+			SandboxCreated: hookEntries(values, "sandbox_created", env),
+			SpecFinished:   hookEntries(values, "spec_finished", env),
+			RunEnd:         hookEntries(values, "run_end", env),
 		},
 		PullRequest: factory.PullRequestSetting{
 			Open:          pullRequestsOpen(values),
@@ -408,6 +409,27 @@ func factoryOptions(values map[string]any, root, only string, tr tracker.Tracker
 			NoPRLabel:     noPRLabel(values),
 		},
 	}
+}
+
+// envPolicy is the env policy of a Run (or `check`) with this config, for
+// the host env as it is now.
+func envPolicy(values map[string]any, s *secrets) procenv.Policy {
+	place := procenv.Host
+	if inSandbox(values) {
+		place = procenv.Sandbox
+	}
+	var credential map[string]string
+	if s.auth != nil {
+		credential = s.auth.Env
+	}
+	return procenv.New(s.names, procenv.Inputs{
+		Host:       os.Environ(),
+		Project:    s.project,
+		Credential: credential,
+		Live:       s.liveEnv,
+		Place:      place,
+		Withhold:   boolAt(values, true, "sandbox", "withhold_secrets"),
+	})
 }
 
 // secretsForRun resolves every secret a Run needs. ok is false when the
@@ -591,7 +613,7 @@ func feedbackCommands(values map[string]any) []verify.Command {
 // sandbox_created Hook runs in the Sandbox unless it says otherwise; every
 // other point has only the host. The config has already checked each
 // entry's shape.
-func hookEntries(values map[string]any, point string, s *secrets) []hook.Entry {
+func hookEntries(values map[string]any, point string, env procenv.Policy) []hook.Entry {
 	list, _ := valueAt(values, "hooks", point).([]any)
 	entries := make([]hook.Entry, 0, len(list))
 	for _, v := range list {
@@ -605,7 +627,7 @@ func hookEntries(values map[string]any, point string, s *secrets) []hook.Entry {
 			Commands: hookCommands(table),
 			Where:    where,
 			Timeout:  durationAt(table, 0, "timeout"),
-			Env:      hookEnv(values, s, where, stringsOf(table["secrets"])),
+			Env:      env.Hook(where, stringsOf(table["secrets"])),
 		})
 	}
 	return entries
@@ -615,23 +637,6 @@ func hookEntries(values map[string]any, point string, s *secrets) []hook.Entry {
 // what is meant for it: the host's env stays out.
 func inSandbox(values map[string]any) bool {
 	return stringAt(values, defaultSandbox, "sandbox", "kind") != "none"
-}
-
-// verifyEnv is the env of the Feedback commands the Factory runs itself.
-func verifyEnv(values map[string]any, s *secrets) []string {
-	withhold := boolAt(values, true, "sandbox", "withhold_secrets")
-	if inSandbox(values) {
-		return s.sandboxCommandEnv(withhold)
-	}
-	return s.commandEnv(withhold)
-}
-
-// hookEnv is the env of a Hook entry.
-func hookEnv(values map[string]any, s *secrets, where string, names []string) []string {
-	if where == hook.Sandbox && inSandbox(values) {
-		return s.sandboxHookEnv()
-	}
-	return s.hookEnv(where, names)
 }
 
 // hookCommands are the command lines of a Hook entry: its `run`, or its

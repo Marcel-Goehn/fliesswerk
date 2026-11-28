@@ -22,22 +22,3 @@ func ProjectSecrets(ctx context.Context, r Resolver, table map[string]any) (map[
 	}
 	return out, nil
 }
-
-// ForHook is the project secrets a Hook gets: all of them for a Hook in
-// the Sandbox, only those it names for a Hook on the host.
-func ForHook(secrets map[string]string, where string, names []string) map[string]string {
-	if where == "sandbox" {
-		out := make(map[string]string, len(secrets))
-		for k, v := range secrets {
-			out[k] = v
-		}
-		return out
-	}
-	out := map[string]string{}
-	for _, n := range names {
-		if v, ok := secrets[n]; ok {
-			out[n] = v
-		}
-	}
-	return out
-}

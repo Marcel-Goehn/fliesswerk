@@ -18,6 +18,7 @@ import (
 	"github.com/Marcel-Goehn/fliesswerk/internal/git"
 	"github.com/Marcel-Goehn/fliesswerk/internal/harness"
 	"github.com/Marcel-Goehn/fliesswerk/internal/hook"
+	"github.com/Marcel-Goehn/fliesswerk/internal/procenv"
 	"github.com/Marcel-Goehn/fliesswerk/internal/runlock"
 	"github.com/Marcel-Goehn/fliesswerk/internal/sandbox"
 	"github.com/Marcel-Goehn/fliesswerk/internal/shell"
@@ -41,6 +42,7 @@ type liveCheck struct {
 	values         map[string]any
 	root           string
 	s              *secrets
+	env            procenv.Policy
 	stdout, stderr io.Writer
 }
 
@@ -66,7 +68,7 @@ func (c liveCheck) sandboxLog(line string) {
 // the Run's lock throughout, since connecting clears what the checkout's
 // Sandboxes left and would otherwise pull a running Run's out from under it.
 func checkLive(ctx context.Context, values map[string]any, root string, s *secrets, commands bool, stdout, stderr io.Writer) error {
-	c := liveCheck{values: values, root: root, s: s, stdout: stdout, stderr: stderr}
+	c := liveCheck{values: values, root: root, s: s, env: envPolicy(values, s), stdout: stdout, stderr: stderr}
 	if !inSandbox(values) {
 		if err := c.checkHarness(ctx, nil, root); err != nil {
 			return err
@@ -319,7 +321,7 @@ func (c liveCheck) startHarness(ctx context.Context, desc harness.Description, s
 // them all before a Run trips over them.
 func (c liveCheck) runCommands(ctx context.Context, sb sandbox.Sandbox, project, base string) error {
 	setting := hook.Setting{HostDir: c.root, SandboxDir: project, Sandbox: sb, Env: []string{"FLIESSWERK_SANDBOX=probe"}}
-	failed := hook.Run(ctx, setting, hookEntries(c.values, "sandbox_created", c.s), func(o hook.Output) {
+	failed := hook.Run(ctx, setting, hookEntries(c.values, "sandbox_created", c.env), func(o hook.Output) {
 		if o.Err == nil {
 			c.say("sandbox_created: `%s` worked", o.Command)
 			return
@@ -335,7 +337,7 @@ func (c liveCheck) runCommands(ctx context.Context, sb sandbox.Sandbox, project,
 		c.say("no Feedback commands to run: [commands] is empty")
 		return nil
 	}
-	env := verifyEnv(c.values, c.s)
+	env := c.env.FeedbackCommand()
 	var red []string
 	for _, cmd := range cmds {
 		if f := verify.Run(ctx, sb, project, env, step.DefaultTimeout, []verify.Command{cmd}); f != nil {
