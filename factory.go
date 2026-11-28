@@ -128,7 +128,7 @@ func runFactory(values map[string]any, root, only string, view runView, stdout, 
 	if tr, err := newTracker(values, s.trackerToken); err != nil {
 		res.Stopped = &factory.SetupError{Msg: err.Error()}
 	} else {
-		opts := factoryOptions(values, root, only, tracker.Redacted(tr, s.redactor.String), s, envPolicy(values, s), log)
+		opts := factoryOptions(values, root, only, tracker.Redacted(tr, s.redactor.String), s, s.envPolicy(placeOf(values), withholdSecrets(values)), log)
 		opts.Drain = drain
 		sandboxes := newSandboxes(values, root, kind, s, log.ID(), func(line string) {
 			kind := runlog.Event
@@ -411,25 +411,18 @@ func factoryOptions(values map[string]any, root, only string, tr tracker.Tracker
 	}
 }
 
-// envPolicy is the env policy of a Run (or `check`) with this config, for
-// the host env as it is now.
-func envPolicy(values map[string]any, s *secrets) procenv.Policy {
-	place := procenv.Host
+// placeOf is where a Run with this config puts its processes.
+func placeOf(values map[string]any) procenv.Place {
 	if inSandbox(values) {
-		place = procenv.Sandbox
+		return procenv.Sandbox
 	}
-	var credential map[string]string
-	if s.auth != nil {
-		credential = s.auth.Env
-	}
-	return procenv.New(s.names, procenv.Inputs{
-		Host:       os.Environ(),
-		Project:    s.project,
-		Credential: credential,
-		Live:       s.liveEnv,
-		Place:      place,
-		Withhold:   boolAt(values, true, "sandbox", "withhold_secrets"),
-	})
+	return procenv.Host
+}
+
+// withholdSecrets reports whether the Project secrets are kept from the
+// agent and the Feedback commands.
+func withholdSecrets(values map[string]any) bool {
+	return boolAt(values, true, "sandbox", "withhold_secrets")
 }
 
 // secretsForRun resolves every secret a Run needs. ok is false when the

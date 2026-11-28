@@ -56,7 +56,7 @@ type Runner struct {
 	// its idle timeout, with how long that is.
 	OnIdleWarning func(silent time.Duration)
 	// Env is each Step's base env, final for where it runs (see
-	// procenv.Policy.Step): with its credentials and project secrets, which
+	// procenv.Policy.Step): with its credentials and Project secrets, which
 	// never go into argv. A Step gets nothing of the Factory's own env
 	// beyond it.
 	Env []string
@@ -70,10 +70,7 @@ type Runner struct {
 // and dir is unused.
 func (r Runner) Run(ctx context.Context, s harness.Step, dir string) harness.Outcome {
 	inv := r.Harness.Command(s)
-	env := slices.Clone(r.Env)
-	for k, v := range inv.Env {
-		env = append(env, k+"="+v)
-	}
+	env := WithInvocationEnv(r.Env, inv)
 	argv, start := inv.Argv, startTree
 	if r.Sandbox != nil {
 		argv, env = r.Sandbox.Exec(inv.Argv, env)
@@ -139,6 +136,16 @@ func (r Runner) Run(ctx context.Context, s harness.Step, dir string) harness.Out
 		out.Message += ": " + lastLine(stderr)
 	}
 	return out
+}
+
+// WithInvocationEnv is a copy of env with inv's own env appended, as the
+// Harness's own variables go on top of a Step's base env.
+func WithInvocationEnv(env []string, inv harness.Invocation) []string {
+	env = slices.Clone(env)
+	for k, v := range inv.Env {
+		env = append(env, k+"="+v)
+	}
+	return env
 }
 
 // exitCode is how the process ended, a SIGKILL as a shell would report it.

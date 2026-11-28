@@ -23,7 +23,7 @@ var hostEnv = []string{
 var names = procenv.Names{
 	HostOnly:   []string{"GH_TOKEN", "DB_PASS", "API_TOKEN", "SRC_VAR"},
 	Harness:    []string{"ANTHROPIC_API_KEY"},
-	Credential: []string{"ANTHROPIC_API_KEY"},
+	Credential: map[string]string{"ANTHROPIC_API_KEY": "cfg-key"},
 	Login:      []string{"CLAUDE_CONFIG_DIR"},
 }
 
@@ -50,9 +50,7 @@ func policy(place procenv.Place, withhold, credential bool) procenv.Policy {
 		Withhold: withhold,
 	}
 	n := names
-	if credential {
-		in.Credential = map[string]string{"ANTHROPIC_API_KEY": "cfg-key"}
-	} else {
+	if !credential {
 		n.Credential = nil
 	}
 	return procenv.New(n, in)
@@ -193,11 +191,12 @@ func TestAStepReadsTheLiveCredentialEnvOnEachCall(t *testing.T) {
 }
 
 func TestInAStepTheLiveCredentialEnvWinsOverTheConfiguredOne(t *testing.T) {
-	p := procenv.New(names, procenv.Inputs{
-		Project:    map[string]string{"X": "project"},
-		Credential: map[string]string{"X": "credential", "Y": "credential"},
-		Live:       func() map[string]string { return map[string]string{"Y": "live"} },
-		Place:      procenv.Sandbox,
+	n := names
+	n.Credential = map[string]string{"X": "credential", "Y": "credential"}
+	p := procenv.New(n, procenv.Inputs{
+		Project: map[string]string{"X": "project"},
+		Live:    func() map[string]string { return map[string]string{"Y": "live"} },
+		Place:   procenv.Sandbox,
 	})
 	if got, want := p.Step(), slices.Concat(gitEnv, []string{"X=credential", "Y=live"}); !sameSet(got, want) {
 		t.Errorf("env = %q, want %q", got, want)
@@ -210,6 +209,13 @@ func TestAHostHookGetsNoProjectSecretItDoesntName(t *testing.T) {
 		if want := slices.Concat(hostNoHarness, gitEnv); !sameSet(got, want) {
 			t.Errorf("naming %q: env = %q, want %q", named, got, want)
 		}
+	}
+}
+
+func TestAHostHookNamingASecretTwiceGetsItOnce(t *testing.T) {
+	got := policy(procenv.Host, false, false).Hook(hook.Host, []string{"API_TOKEN", "API_TOKEN"})
+	if want := slices.Concat(hostNoHarness, gitEnv, []string{"API_TOKEN=p-api"}); !sameSet(got, want) {
+		t.Errorf("env = %q, want %q", got, want)
 	}
 }
 
@@ -239,7 +245,7 @@ func TestCheckStartsTheHarnessWithNoCredential(t *testing.T) {
 	n := procenv.Names{
 		HostOnly:   []string{"GH_TOKEN", "DB_PASS"},
 		Harness:    []string{"ANTHROPIC_API_KEY"},
-		Credential: []string{"AWS_BEARER_TOKEN_BEDROCK"},
+		Credential: map[string]string{"AWS_BEARER_TOKEN_BEDROCK": "cfg-bedrock"},
 		Login:      []string{"CLAUDE_CONFIG_DIR"},
 	}
 	credentials := []string{"ANTHROPIC_API_KEY", "AWS_BEARER_TOKEN_BEDROCK", "GH_TOKEN", "DB_PASS", "AWS_SESSION_TOKEN"}
@@ -271,9 +277,7 @@ func TestCheckStartsTheHarnessWithNoCredential(t *testing.T) {
 				Live:    func() map[string]string { return map[string]string{"AWS_SESSION_TOKEN": "live"} },
 				Place:   r.place,
 			}
-			if r.credential {
-				in.Credential = map[string]string{"AWS_BEARER_TOKEN_BEDROCK": "cfg-bedrock"}
-			} else {
+			if !r.credential {
 				n.Credential = nil
 			}
 			got := procenv.New(n, in).StartCheck("/fresh")
@@ -293,12 +297,12 @@ func TestCredentialVarsAreEveryVarThatHoldsACredential(t *testing.T) {
 	n := procenv.Names{
 		HostOnly:   []string{"GH_TOKEN", "DB_PASS"},
 		Harness:    []string{"ANTHROPIC_API_KEY"},
-		Credential: []string{"AWS_BEARER_TOKEN_BEDROCK"},
+		Credential: map[string]string{"AWS_BEARER_TOKEN_BEDROCK": "cfg-bedrock"},
 		Login:      []string{"CLAUDE_CONFIG_DIR"},
 	}
 	for _, r := range []struct {
 		name       string
-		credential []string
+		credential map[string]string
 		want       []string
 	}{
 		{"with a configured credential", n.Credential, []string{"ANTHROPIC_API_KEY", "GH_TOKEN", "DB_PASS", "AWS_BEARER_TOKEN_BEDROCK"}},

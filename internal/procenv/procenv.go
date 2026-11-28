@@ -14,8 +14,9 @@ import (
 	"github.com/Marcel-Goehn/fliesswerk/internal/hook"
 )
 
-// Names are the static name lists the env policy works from, known as soon
-// as the secrets are resolved.
+// Names are what the env policy works from that is known as soon as the
+// secrets are resolved: its static name lists and the configured
+// credential.
 type Names struct {
 	// HostOnly are variables of the Factory's own env no process it starts
 	// inherits: gh's token variables, the Project secrets' names and every
@@ -23,9 +24,9 @@ type Names struct {
 	HostOnly []string
 	// Harness are the Harness's credential variables.
 	Harness []string
-	// Credential are the variable names of the configured credential, nil
-	// when the Harness signs in with its own login.
-	Credential []string
+	// Credential is the configured credential's env, nil when the Harness
+	// signs in with its own login.
+	Credential map[string]string
 	// Login are the variables that point the Harness at a login of its own.
 	Login []string
 }
@@ -34,7 +35,7 @@ type Names struct {
 // Hook: the Harness's credential variables, the host-only ones and the
 // configured credential's own.
 func (n Names) CredentialVars() []string {
-	return slices.Concat(n.Harness, n.HostOnly, n.Credential)
+	return slices.AppendSeq(slices.Concat(n.Harness, n.HostOnly), maps.Keys(n.Credential))
 }
 
 // Place is where a process runs.
@@ -54,8 +55,6 @@ type Inputs struct {
 	Host []string
 	// Project are the Project secrets, by env name.
 	Project map[string]string
-	// Credential is the configured credential's env, nil when there is none.
-	Credential map[string]string
 	// Live returns the credential env that changes during a Run: the
 	// Bedrock keeper's env and the credential-file var. It returns nothing
 	// until the credentials have started. Nil is the same as returning
@@ -94,7 +93,7 @@ func (p Policy) Step() []string {
 	var env []string
 	if p.in.Place == Host {
 		unset := p.names.HostOnly
-		if p.in.Credential != nil {
+		if p.names.Credential != nil {
 			unset = slices.Concat(unset, p.names.Harness)
 		}
 		env = p.hostWithout(unset)
@@ -104,7 +103,7 @@ func (p Policy) Step() []string {
 	if !p.in.Withhold {
 		maps.Copy(added, p.in.Project)
 	}
-	maps.Copy(added, p.in.Credential)
+	maps.Copy(added, p.names.Credential)
 	if p.in.Live != nil {
 		maps.Copy(added, p.in.Live())
 	}
@@ -150,12 +149,13 @@ func (p Policy) Hook(where string, names []string) []string {
 	if where == hook.Sandbox {
 		return appendVars(env, p.in.Project)
 	}
+	named := map[string]string{}
 	for _, n := range names {
 		if v, ok := p.in.Project[n]; ok {
-			env = append(env, n+"="+v)
+			named[n] = v
 		}
 	}
-	return env
+	return appendVars(env, named)
 }
 
 // StartCheck is the env `check` starts the Harness with to see that it

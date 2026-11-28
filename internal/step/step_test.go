@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/Marcel-Goehn/fliesswerk/internal/harness"
 	"github.com/Marcel-Goehn/fliesswerk/internal/harness/claudecode"
+	"github.com/Marcel-Goehn/fliesswerk/internal/procenv"
 	"github.com/Marcel-Goehn/fliesswerk/internal/sandbox"
 	"github.com/Marcel-Goehn/fliesswerk/internal/step"
 )
@@ -239,16 +239,20 @@ func TestCredentialsGoIntoTheStepEnvNeverItsArgv(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "log.jsonl")
 	t.Setenv("FWK_FAKE_HARNESS_LOG", logPath)
 	t.Setenv("FWK_FAKE_LOG_ENV", "DATABASE_URL")
-	// The user's own key would win over the configured OAuth token. The
-	// base env leaves it out, and a host Step inherits nothing else.
-	base := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "ANTHROPIC_API_KEY=") })
+	// The user's own key would win over the configured OAuth token.
 	t.Setenv("ANTHROPIC_API_KEY", "the-users-own-key")
 
 	const dbURL = "postgres://u:pw@db/app" //nolint:gosec // a made-up secret
-	r := step.Runner{
-		Harness: claudecode.ClaudeCode{},
-		Env:     append(base, "CLAUDE_CODE_OAUTH_TOKEN=oauth-secret", "DATABASE_URL="+dbURL),
+	names := procenv.Names{
+		Harness:    claudecode.ClaudeCode{}.Describe().RedactEnv,
+		Credential: map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "oauth-secret"},
 	}
+	base := procenv.New(names, procenv.Inputs{
+		Host:    os.Environ(),
+		Project: map[string]string{"DATABASE_URL": dbURL},
+		Place:   procenv.Host,
+	}).Step()
+	r := step.Runner{Harness: claudecode.ClaudeCode{}, Env: base}
 	out := r.Run(context.Background(), newStep("go"), t.TempDir())
 
 	if out.Kind != harness.Reported {

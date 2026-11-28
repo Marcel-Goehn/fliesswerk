@@ -67,7 +67,7 @@ func (c liveCheck) sandboxLog(line string) {
 // the Run's lock throughout, since connecting clears what the checkout's
 // Sandboxes left and would otherwise pull a running Run's out from under it.
 func checkLive(ctx context.Context, values map[string]any, root string, s *secrets, commands bool, stdout, stderr io.Writer) error {
-	c := liveCheck{values: values, root: root, s: s, env: envPolicy(values, s), stdout: stdout, stderr: stderr}
+	c := liveCheck{values: values, root: root, s: s, env: s.envPolicy(placeOf(values), withholdSecrets(values)), stdout: stdout, stderr: stderr}
 	if !inSandbox(values) {
 		if err := c.checkHarness(ctx, nil, root); err != nil {
 			return err
@@ -277,7 +277,7 @@ func (c liveCheck) startHarness(ctx context.Context, desc harness.Description, s
 	defer cancel()
 	argv, env := inv.Argv, []string(nil)
 	if sb != nil {
-		argv, env = sb.Exec(inv.Argv, withInvocationEnv(c.env.StartCheck(""), inv))
+		argv, env = sb.Exec(inv.Argv, step.WithInvocationEnv(c.env.StartCheck(""), inv))
 		dir = ""
 		defer withCleanupDeadline(ctx, func(ctx context.Context) { _ = sb.KillAll(ctx) })
 	} else {
@@ -295,7 +295,7 @@ func (c liveCheck) startHarness(ctx context.Context, desc harness.Description, s
 				return "", false, err
 			}
 		}
-		env = withInvocationEnv(c.env.StartCheck(home), inv)
+		env = step.WithInvocationEnv(c.env.StartCheck(home), inv)
 	}
 	argv, err = step.Resolve(argv)
 	if err != nil {
@@ -307,14 +307,6 @@ func (c liveCheck) startHarness(ctx context.Context, desc harness.Description, s
 	cmd.WaitDelay = time.Second
 	data, err := cmd.CombinedOutput()
 	return string(data), errors.Is(ctx.Err(), context.DeadlineExceeded), err
-}
-
-// withInvocationEnv is env with the Harness's own invocation env appended.
-func withInvocationEnv(env []string, inv harness.Invocation) []string {
-	for k, v := range inv.Env {
-		env = append(env, k+"="+v)
-	}
-	return env
 }
 
 // runCommands runs sandbox_created and then every Feedback command once, on

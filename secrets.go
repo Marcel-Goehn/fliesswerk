@@ -102,7 +102,7 @@ func resolveSecrets(ctx context.Context, values map[string]any, root string) (*s
 		for _, v := range s.auth.Secrets {
 			s.redactor.Add(v)
 		}
-		s.names.Credential = slices.Collect(maps.Keys(s.auth.Env))
+		s.names.Credential = s.auth.Env
 	}
 	if s.project, err = credentials.ProjectSecrets(ctx, r, projectTable); err != nil {
 		return nil, err
@@ -225,10 +225,22 @@ func (s *secrets) authWarnings(ctx context.Context) []string {
 // secretWarnings warns, for check and for every Run, that the agent gets the
 // project secrets when they aren't withheld.
 func (s *secrets) secretWarnings(values map[string]any) []string {
-	if len(s.project) == 0 || boolAt(values, true, "sandbox", "withhold_secrets") {
+	if len(s.project) == 0 || withholdSecrets(values) {
 		return nil
 	}
 	return []string{"sandbox.withhold_secrets is false: the agent and verify get the project secrets ([sandbox.secrets]), and the agent can read them"}
+}
+
+// envPolicy is the env policy for these secrets, with processes at place
+// and the Project secrets withheld or not, for the host env as it is now.
+func (s *secrets) envPolicy(place procenv.Place, withhold bool) procenv.Policy {
+	return procenv.New(s.names, procenv.Inputs{
+		Host:     os.Environ(),
+		Project:  s.project,
+		Live:     s.liveEnv,
+		Place:    place,
+		Withhold: withhold,
+	})
 }
 
 // liveEnv is the credential env that changes during a Run: the AWS
