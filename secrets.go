@@ -269,11 +269,6 @@ func (s *secrets) liveEnv() map[string]string {
 	return env
 }
 
-// credentialEnv are the variables that hold credentials in a Step or Hook.
-func (s *secrets) credentialEnv() []string {
-	return slices.Concat(s.names.Harness, s.names.HostOnly, s.names.Credential)
-}
-
 // redacted are stdout and stderr behind the redactor.
 func (s *secrets) redacted(stdout, stderr io.Writer) (io.Writer, io.Writer) {
 	return s.redactor.Writer(stdout), s.redactor.Writer(stderr)
