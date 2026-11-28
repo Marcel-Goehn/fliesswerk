@@ -48,8 +48,12 @@ _Avoid_: Dependency, prerequisite
 One pass of a Run's loop: it takes the Tickets that are ready (as many as the Run may work on at once), works each through its Steps, and ends when all of them have finished. Only then does the next Iteration look for ready Tickets again.
 _Avoid_: Round, batch, attempt
 
+**Pipeline**:
+The fixed, ordered Steps that work goes through, the same for every project. The **Ticket pipeline** takes a Ticket from ready until it lands on the Spec branch. The **Spec pipeline** runs once the Spec's last Ticket has landed and takes the Spec branch to a pull request that is green and In review. A standalone Ticket goes through both, as its own Spec.
+_Avoid_: Workflow, flow, process
+
 **Step**:
-One agent session inside an Iteration, with one prompt (implement, review, merge).
+One part of a Pipeline, with one job, a defined input and a defined way it ends. An **agent Step** is one agent session with one fixed prompt (implement, fix, review); a **code Step** is done by the Factory itself, without an agent (verify, opening the pull request).
 _Avoid_: Phase, stage, agent run
 
 **Harness**:
@@ -83,3 +87,11 @@ _Avoid_: Container (when the concept is meant), dependency, backing service
 **Protected path**:
 A file or directory in the project that the agent may not change, because the Factory itself relies on it (its own configuration, the services it starts). An Iteration that changes one is rejected.
 _Avoid_: Read-only file, locked file
+
+**Human review required**:
+The state of a pull request that the Factory judges a person must read closely before it is merged, because the change carries a Risk reason. A pull request without it is one the Factory vouches for.
+_Avoid_: Dangerous PR, flagged PR, trust score
+
+**Risk reason**:
+The stated cause for Human review required (e.g. a database migration, a change to authentication, deleting data), naming the Tickets and files that raised it so the person knows where to look.
+_Avoid_: Flag, warning, risk score
