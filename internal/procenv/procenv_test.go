@@ -222,6 +222,98 @@ func TestPolicyCapturesTheHostEnvOnce(t *testing.T) {
 	}
 }
 
+func TestCheckStartsTheHarnessWithNoCredential(t *testing.T) {
+	// The host env holds the user's own login and a login dir, a configured
+	// credential's var, gh's token, a Project secret's name and a home, some
+	// in another case.
+	host := []string{
+		"PATH=/bin",
+		"HOME=/home/u",
+		"userprofile=C:\\u",
+		"CLAUDE_CONFIG_DIR=/home/u/.claude",
+		"anthropic_api_key=host-key",
+		"AWS_BEARER_TOKEN_BEDROCK=host-bedrock",
+		"GH_TOKEN=host-gh",
+		"DB_PASS=host-db",
+	}
+	n := procenv.Names{
+		HostOnly:   []string{"GH_TOKEN", "DB_PASS"},
+		Harness:    []string{"ANTHROPIC_API_KEY"},
+		Credential: []string{"AWS_BEARER_TOKEN_BEDROCK"},
+		Login:      []string{"CLAUDE_CONFIG_DIR"},
+	}
+	credentials := []string{"ANTHROPIC_API_KEY", "AWS_BEARER_TOKEN_BEDROCK", "GH_TOKEN", "DB_PASS", "AWS_SESSION_TOKEN"}
+	for _, r := range []struct {
+		name       string
+		place      procenv.Place
+		credential bool
+		want       []string
+		absent     []string
+	}{
+		{"host, configured credential", procenv.Host, true,
+			slices.Concat([]string{"PATH=/bin", "HOME=/fresh", "USERPROFILE=/fresh"}, gitEnv),
+			append([]string{"CLAUDE_CONFIG_DIR"}, credentials...)},
+		{"host, the Harness's own login", procenv.Host, false,
+			// With no configured credential its var isn't one: the host env
+			// keeps it.
+			slices.Concat([]string{"PATH=/bin", "HOME=/fresh", "USERPROFILE=/fresh", "AWS_BEARER_TOKEN_BEDROCK=host-bedrock"}, gitEnv),
+			[]string{"CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "GH_TOKEN", "DB_PASS", "AWS_SESSION_TOKEN"}},
+		{"Sandbox, configured credential", procenv.Sandbox, true, gitEnv,
+			append([]string{"PATH", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR"}, credentials...)},
+		{"Sandbox, the Harness's own login", procenv.Sandbox, false, gitEnv,
+			append([]string{"PATH", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR"}, credentials...)},
+	} {
+		t.Run(r.name, func(t *testing.T) {
+			n := n
+			in := procenv.Inputs{
+				Host:    host,
+				Project: project,
+				Live:    func() map[string]string { return map[string]string{"AWS_SESSION_TOKEN": "live"} },
+				Place:   r.place,
+			}
+			if r.credential {
+				in.Credential = map[string]string{"AWS_BEARER_TOKEN_BEDROCK": "cfg-bedrock"}
+			} else {
+				n.Credential = nil
+			}
+			got := procenv.New(n, in).StartCheck("/fresh")
+			if !sameSet(got, r.want) {
+				t.Errorf("env = %q, want %q", got, r.want)
+			}
+			for _, name := range r.absent {
+				if has(got, name) {
+					t.Errorf("env has %s: %q", name, got)
+				}
+			}
+		})
+	}
+}
+
+func TestCredentialVarsAreEveryVarThatHoldsACredential(t *testing.T) {
+	n := procenv.Names{
+		HostOnly:   []string{"GH_TOKEN", "DB_PASS"},
+		Harness:    []string{"ANTHROPIC_API_KEY"},
+		Credential: []string{"AWS_BEARER_TOKEN_BEDROCK"},
+		Login:      []string{"CLAUDE_CONFIG_DIR"},
+	}
+	for _, r := range []struct {
+		name       string
+		credential []string
+		want       []string
+	}{
+		{"with a configured credential", n.Credential, []string{"ANTHROPIC_API_KEY", "GH_TOKEN", "DB_PASS", "AWS_BEARER_TOKEN_BEDROCK"}},
+		{"with the Harness's own login", nil, []string{"ANTHROPIC_API_KEY", "GH_TOKEN", "DB_PASS"}},
+	} {
+		t.Run(r.name, func(t *testing.T) {
+			n := n
+			n.Credential = r.credential
+			if got := n.CredentialVars(); !sameSet(got, r.want) {
+				t.Errorf("CredentialVars() = %q, want %q", got, r.want)
+			}
+		})
+	}
+}
+
 // sameSet reports whether a and b hold the same vars, in any order.
 func sameSet(a, b []string) bool {
 	a, b = slices.Clone(a), slices.Clone(b)

@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -276,10 +275,9 @@ func (c liveCheck) checkStart(ctx context.Context, desc harness.Description, sb 
 func (c liveCheck) startHarness(ctx context.Context, desc harness.Description, sb sandbox.Sandbox, dir string, inv harness.Invocation) (out string, timedOut bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, harnessStartTimeout)
 	defer cancel()
-	stepEnv := step.Env(inv, nil)
 	argv, env := inv.Argv, []string(nil)
 	if sb != nil {
-		argv, env = sb.Exec(inv.Argv, stepEnv)
+		argv, env = sb.Exec(inv.Argv, withInvocationEnv(c.env.StartCheck(""), inv))
 		dir = ""
 		defer withCleanupDeadline(ctx, func(ctx context.Context) { _ = sb.KillAll(ctx) })
 	} else {
@@ -297,12 +295,7 @@ func (c liveCheck) startHarness(ctx context.Context, desc harness.Description, s
 				return "", false, err
 			}
 		}
-		unset := slices.Concat(c.s.credentialEnv(), desc.StartCheck.LoginEnv, []string{"HOME", "USERPROFILE"})
-		env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
-			name, _, _ := strings.Cut(kv, "=")
-			return slices.ContainsFunc(unset, func(u string) bool { return strings.EqualFold(u, name) })
-		})
-		env = append(append(env, "HOME="+home, "USERPROFILE="+home), stepEnv...)
+		env = withInvocationEnv(c.env.StartCheck(home), inv)
 	}
 	argv, err = step.Resolve(argv)
 	if err != nil {
@@ -314,6 +307,14 @@ func (c liveCheck) startHarness(ctx context.Context, desc harness.Description, s
 	cmd.WaitDelay = time.Second
 	data, err := cmd.CombinedOutput()
 	return string(data), errors.Is(ctx.Err(), context.DeadlineExceeded), err
+}
+
+// withInvocationEnv is env with the Harness's own invocation env appended.
+func withInvocationEnv(env []string, inv harness.Invocation) []string {
+	for k, v := range inv.Env {
+		env = append(env, k+"="+v)
+	}
+	return env
 }
 
 // runCommands runs sandbox_created and then every Feedback command once, on

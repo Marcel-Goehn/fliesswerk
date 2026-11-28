@@ -265,7 +265,7 @@ func checkSandboxConfig(values map[string]any, root string, s *secrets) (refused
 	var more []string
 	switch stringAt(values, defaultSandbox, "sandbox", "kind") {
 	case "container":
-		more, warnings = container.CheckRunArgs(runArgs(values), s.credentialEnv())
+		more, warnings = container.CheckRunArgs(runArgs(values), s.names.CredentialVars())
 	case "native":
 		more, warnings = native.CheckPaths(readOnlyPaths(values), writablePaths(values), native.CurrentHost())
 		more = append(more, native.CheckCACerts(ca.Paths, native.CurrentHost())...)

@@ -30,6 +30,13 @@ type Names struct {
 	Login []string
 }
 
+// CredentialVars are the variables that hold a credential in a Step or
+// Hook: the Harness's credential variables, the host-only ones and the
+// configured credential's own.
+func (n Names) CredentialVars() []string {
+	return slices.Concat(n.Harness, n.HostOnly, n.Credential)
+}
+
 // Place is where a process runs.
 type Place int
 
@@ -149,6 +156,20 @@ func (p Policy) Hook(where string, names []string) []string {
 		}
 	}
 	return env
+}
+
+// StartCheck is the env `check` starts the Harness with to see that it
+// starts, with no credential (see ADR-0007). On the host it is the host env
+// without any variable that holds a credential or points the Harness at a
+// login of its own, with home as HOME and USERPROFILE, and git's env. In a
+// Sandbox it is git's env only.
+func (p Policy) StartCheck(home string) []string {
+	var env []string
+	if p.in.Place == Host {
+		env = p.hostWithout(slices.Concat(p.names.CredentialVars(), p.names.Login, []string{"HOME", "USERPROFILE"}))
+		env = append(env, "HOME="+home, "USERPROFILE="+home)
+	}
+	return append(env, git.NonInteractiveEnv...)
 }
 
 // hostWithout is the host env without the variables unset names, in any
