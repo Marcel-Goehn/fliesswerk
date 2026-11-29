@@ -53,7 +53,7 @@ The fixed, ordered Steps that work goes through, the same for every project. The
 _Avoid_: Workflow, flow, process
 
 **Step**:
-One part of a Pipeline, with one job, a defined input and a defined way it ends. An **agent Step** is one agent session with one fixed prompt (implement, fix, review); a **code Step** is done by the Factory itself, without an agent (verify, opening the pull request). A Step may be turned off only if it gates nothing a pull request's trust rests on (intake, which judges a Ticket before it is implemented, is the only one).
+One part of a Pipeline, with one job, a defined input and a defined way it ends. An **agent Step** runs agent sessions with fixed prompts (implement and fix run one, review runs one per Review axis and more to verify the Findings); a **code Step** is done by the Factory itself, without an agent (verify, opening the pull request). A Step may be turned off only if it gates nothing a pull request's trust rests on (intake, which judges a Ticket before it is implemented, is the only one).
 _Avoid_: Phase, stage, agent run
 
 **Harness**:
@@ -71,6 +71,14 @@ _Avoid_: Check, script, validation
 **Coding standards**:
 A project file describing how code should be written. Only the review Step checks against it; the implement Step doesn't see it.
 _Avoid_: Style guide, conventions (when the file is meant)
+
+**Review axis**:
+One thing the review Step looks for, each judged by its own agent session: **Ticket conformance** (the change does what the Ticket asks, no more and no less: complete, as meant, nothing extra, tested where the Ticket or Spec says), correctness (bugs), security (what someone could do with input nobody expected), and Coding standards, the last only when the project has them.
+_Avoid_: Dimension, lens, review type
+
+**Finding**:
+A defect the review Step reports in a place of the change, on one Review axis, with the reason it is wrong. Only a Finding the review has confirmed against the code needs fixing; the rest are dropped, except security Findings that can't be confirmed, which become Risk reasons.
+_Avoid_: Issue, comment, nit
 
 **Hook**:
 A shell command the Factory runs at a named moment of a Run (e.g. when a Sandbox is created), either on the host or inside the Sandbox.
