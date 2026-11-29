@@ -53,7 +53,7 @@ The fixed, ordered Steps that work goes through, the same for every project. The
 _Avoid_: Workflow, flow, process
 
 **Step**:
-One part of a Pipeline, with one job, a defined input and a defined way it ends. An **agent Step** is one agent session with one fixed prompt (implement, fix, review); a **code Step** is done by the Factory itself, without an agent (verify, opening the pull request).
+One part of a Pipeline, with one job, a defined input and a defined way it ends. An **agent Step** is one agent session with one fixed prompt (implement, fix, review); a **code Step** is done by the Factory itself, without an agent (verify, opening the pull request). A Step may be turned off only if it gates nothing a pull request's trust rests on (intake, which judges a Ticket before it is implemented, is the only one).
 _Avoid_: Phase, stage, agent run
 
 **Harness**:

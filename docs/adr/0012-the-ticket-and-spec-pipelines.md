@@ -8,7 +8,7 @@ Today a Ticket runs implement, then review (which also fixes), then verify, and 
 
 | Step | Kind | Job | Input | Exit |
 |---|---|---|---|---|
-| Intake *(possible; decided in [Whether and how an intake gate checks a Ticket](https://github.com/Marcel-Goehn/fliesswerk/issues/163))* | code first, agent only where code can't tell | Judge whether the Ticket can be worked, before any Sandbox is created | Ticket, its Spec, Blockers | passed, or hand back to the human |
+| Intake *(optional, on by default)* | code pre-checks, then agent (reads the repo, changes nothing) | Judge whether the Ticket can be worked, before implement's Sandbox is created | Ticket, its Spec, Blockers, the repo read-only | passed, or hand back as needs-info; may add Risk reasons |
 | Implement | agent | Write the change and its tests, and commit | Ticket, Spec, Feedback commands, Services, recently landed Tickets | passed with commits, or hand back |
 | Checks | code | Cheapest first: Protected paths, test-weakening guard, security checks, Feedback commands | Ticket branch diff and worktree | passed, needs fix (failure trimmed in code), or hand back on a hard rule; may add Risk reasons |
 | Fix | agent, own prompt | Make the failing checks pass, changing nothing the Ticket didn't ask for | Ticket, diff, trimmed failure | passed with commits, back to Checks; hand back after 2 fixes |
@@ -26,6 +26,10 @@ Today a Ticket runs implement, then review (which also fixes), then verify, and 
 | Drive to green | code watches CI, Fix agent on failures | Get CI green within a cap | Pull request, CI results | green, then In review; or given up, In review with the reason shown |
 | Auto-merge | code, opt-in, off by default | Merge when every condition holds | Pull request state, Risk reasons, evidence | merged, or left In review |
 
+Intake first checks in code what is certainly wrong: an empty body, or a Ticket handed back as needs-info that nobody has edited since. Code can't judge the text itself, so an agent then reads the Ticket against the code, like Devin's 🟢/🟡/🔴 scoping. It checks five things: the outcome is stated, acceptance can be checked by something the Feedback commands can run, the Ticket fits one implement session, it doesn't contradict its Spec or the code, and nothing is left that only a human can decide. Precision comes first: it hands back only with a concrete open question, or a concrete split for a Ticket that is too big. There is no 🟡, because no human is waiting to answer, so Devin's 🟡 and 🔴 both become a hand-back. A Ticket handed back for its own sake gets the `needs-info` label. A failing Step, intake included after its one retry, gets `needs-investigation`. Intake passes nothing on to implement except Risk reasons, so it never becomes a plan Step. Implement doesn't judge the Ticket. It keeps `cannot_do` only as a safety net, and its report names whether the cause is the Ticket.
+
+A Step may be turned off only if it gates nothing that Human review required, auto-merge or the evidence rest on. Without such a Step a PR may cost more or turn out worse, but it never looks more trustworthy than it is. Today intake is the only such Step. Users who write their Tickets through grilling can save its cost, and users whose Tickets are weaker get it by default. Whether other Steps become optional is decided on measured cost, not up front.
+
 Every Step reads the Ticket or Spec context, the branch state and what earlier Steps recorded. It ends with exactly one of **passed** (possibly with commits), **needs fix** (with findings or a failure) or **hand back** (the Ticket fails with a reason), and it may add Risk reasons and evidence on top. Only the Factory decides what follows an exit.
 
 No Step may assume a kind of software (web, a browser, a language, a platform). Trust rests on what the project's Feedback commands can run. Recordings of a browser, a terminal or an API are optional extras, never what trust depends on.
@@ -39,6 +43,10 @@ Learning from Runs is not part of either Pipeline. Steps record what happened, i
 - **A plan Step** (an agent writes a persisted plan and decision log before implementing, as OpenAI, Anthropic and Kiro do): our Tickets already are that plan, written by a human through grill, spec and tickets. A plan only pays when someone checks it, no human is in the loop to do so, and it costs a whole session per Ticket. A Ticket that is too vague is the intake gate's to catch. An agent may still plan inside its own implement session.
 - **Review before the checks** (today's order): it spends review tokens on changes that then fail their tests. Nearly every factory runs its deterministic checks first.
 - **A failed check reruns implement and review** (today): it throws away a mostly right change and pays for two sessions to fix one failure. A Fix Step gets only the trimmed failure and the diff.
+- **Implement judges the Ticket** (it already can report `cannot_do`): an agent whose job is to implement tends to push on, and it only finds out after a Sandbox and a session have been paid for.
+- **Code-only intake:** code can't tell whether a Ticket is clear. Requiring a Ticket format would be its only strong lever, and it would hand back good Tickets written in other shapes.
+- **An intake agent that reads only the text:** it can't tell whether the Ticket names something real or how its change could be tested.
+- **Skipping intake when it fails:** a Step the user left on would silently not run.
 
 ## Consequences
 
