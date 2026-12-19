@@ -69,15 +69,19 @@ A project command that tells the agent whether its change works (e.g. tests, typ
 _Avoid_: Check, script, validation
 
 **Coding standards**:
-A project file describing how code should be written. Only the review Step checks against it; the implement Step doesn't see it.
+A project file describing how code should be written. Only the Ticket review checks against it; the implement Step doesn't see it.
 _Avoid_: Style guide, conventions (when the file is meant)
 
+**Review**:
+A Step in which agents look for defects in code and never change it. The **Ticket review** judges one Ticket's change before it lands. The **Spec review** judges the code on the Spec branch as a whole against the Spec, once the Spec's last Ticket has landed; it does not review the Spec's text.
+_Avoid_: Whole-Spec review, branch review, audit
+
 **Review axis**:
-One thing the review Step looks for, each judged by its own agent session: **Ticket conformance** (the change does what the Ticket asks, no more and no less: complete, as meant, nothing extra, tested where the Ticket or Spec says), correctness (bugs), security (what someone could do with input nobody expected), and Coding standards, the last only when the project has them.
+One thing a Review looks for, each judged by its own agent session. The Ticket review's axes: **Ticket conformance** (the change does what the Ticket asks, no more and no less: complete, as meant, nothing extra, tested where the Ticket or Spec says), correctness (bugs), security (what someone could do with input nobody expected), and Coding standards, the last only when the project has them. The Spec review's axes: **Spec conformance** (the Tickets together deliver what the Spec asks, no more and no less) and **Integration** (defects that only show where the changes of several Tickets meet).
 _Avoid_: Dimension, lens, review type
 
 **Finding**:
-A defect the review Step reports in a place of the change, on one Review axis, with the reason it is wrong. Only a Finding the review has confirmed against the code needs fixing; the rest are dropped, except security Findings that can't be confirmed, which become Risk reasons.
+A defect a Review reports in a place of the change, on one Review axis, with the reason it is wrong. Only a Finding the Review has confirmed against the code counts; the rest are dropped, except security Findings that can't be confirmed, which become Risk reasons. A confirmed Finding needs fixing, except on Spec conformance, where it becomes a Risk reason, because what the Spec asks and the Tickets didn't deliver is for a person to decide.
 _Avoid_: Issue, comment, nit
 
 **Hook**:
