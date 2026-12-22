@@ -37,7 +37,7 @@ The mark that a Spec (or a standalone Ticket) is being worked by someone's Runs:
 _Avoid_: Lock, lease, reservation
 
 **In review**:
-The state of a Spec (or a standalone Ticket) whose work has all landed and waits in an open pull request, expressed by the in-review label. It replaces the Claim when the last Ticket lands, ends when the Spec is claimed again for new work, and the Spec closes only when the pull request is merged.
+The state of a Spec (or a standalone Ticket) whose work has all landed and waits in an open pull request, expressed by the in-review label. It replaces the Claim when the Factory has finished working on that pull request, Green or Not green, ends when the Spec is claimed again for new work, and the Spec closes only when the pull request is merged.
 _Avoid_: In PR, done, finished (when the merged state is meant)
 
 **Blocker**:
@@ -112,6 +112,10 @@ _Avoid_: Flag, warning, risk score
 A place in the project that its owners say a person must read whenever it changes (e.g. the authentication code), declared with the reason why. A change to one raises a Risk reason.
 _Avoid_: Sensitive path, owned path, Protected path (that one may not be changed at all)
 
+**Green**:
+The state of a pull request whose checks have all finished without a failure. For a project without CI, it is the state of a pull request whose Feedback commands passed on its latest commit.
+_Avoid_: Passing, clean, mergeable (a pull request can be Green and still need a person)
+
 **Not green**:
-The state of a pull request whose checks still fail after the Factory has stopped trying to fix them. It says the work isn't finished, which is a different thing from Human review required, and such a pull request is never vouched for.
+The state of a pull request that the Factory has stopped trying to get Green: its checks still fail, never finished, or wait for a person. It says the work isn't finished, which is a different thing from Human review required, and such a pull request is never vouched for.
 _Avoid_: Red PR, failed PR, broken PR
