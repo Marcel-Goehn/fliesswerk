@@ -101,9 +101,17 @@ A file or directory in the project that the agent may not change, because the Fa
 _Avoid_: Read-only file, locked file
 
 **Human review required**:
-The state of a pull request that the Factory judges a person must read closely before it is merged, because the change carries a Risk reason. A pull request without it is one the Factory vouches for.
+The state of a pull request that the Factory judges a person must read closely before it is merged, because the change carries a Risk reason. A green pull request without it is one the Factory vouches for.
 _Avoid_: Dangerous PR, flagged PR, trust score
 
 **Risk reason**:
-The stated cause for Human review required (e.g. a database migration, a change to authentication, deleting data), naming the Tickets and files that raised it so the person knows where to look.
+The stated cause for Human review required, of a fixed kind (e.g. a database migration, a change to authentication, deleting data), naming the Tickets and files that raised it so the person knows where to look. It is about what the change does, never about how big it is or whether it is finished. The Factory raises one from the changed files, or an agent that judges the work (never the one that wrote it) adds one; an agent can't remove one.
 _Avoid_: Flag, warning, risk score
+
+**Risky path**:
+A place in the project that its owners say a person must read whenever it changes (e.g. the authentication code), declared with the reason why. A change to one raises a Risk reason.
+_Avoid_: Sensitive path, owned path, Protected path (that one may not be changed at all)
+
+**Not green**:
+The state of a pull request whose checks still fail after the Factory has stopped trying to fix them. It says the work isn't finished, which is a different thing from Human review required, and such a pull request is never vouched for.
+_Avoid_: Red PR, failed PR, broken PR
