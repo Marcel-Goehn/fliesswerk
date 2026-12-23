@@ -37,7 +37,7 @@ The mark that a Spec (or a standalone Ticket) is being worked by someone's Runs:
 _Avoid_: Lock, lease, reservation
 
 **In review**:
-The state of a Spec (or a standalone Ticket) whose work has all landed and waits in an open pull request, expressed by the in-review label. It replaces the Claim when the Factory has finished working on that pull request, Green or Not green, ends when the Spec is claimed again for new work, and the Spec closes only when the pull request is merged.
+The state of a Spec (or a standalone Ticket) whose work has all landed and waits in an open pull request, expressed by the in-review label. It replaces the Claim when the Factory has finished working on that pull request, Green or Not green (unless the Factory merged it itself, see Auto-merge), ends when the Spec is claimed again for new work, and the Spec closes only when the pull request is merged.
 _Avoid_: In PR, done, finished (when the merged state is meant)
 
 **Blocker**:
@@ -101,7 +101,7 @@ A file or directory in the project that the agent may not change, because the Fa
 _Avoid_: Read-only file, locked file
 
 **Human review required**:
-The state of a pull request that the Factory judges a person must read closely before it is merged, because the change carries a Risk reason. A green pull request without it is one the Factory vouches for.
+The state of a pull request that the Factory judges a person must read closely before it is merged, because the change carries a Risk reason. A Green pull request without it is one the Factory **vouches for**.
 _Avoid_: Dangerous PR, flagged PR, trust score
 
 **Risk reason**:
@@ -119,3 +119,7 @@ _Avoid_: Passing, clean, mergeable (a pull request can be Green and still need a
 **Not green**:
 The state of a pull request that the Factory has stopped trying to get Green: its checks still fail, never finished, or wait for a person. It says the work isn't finished, which is a different thing from Human review required, and such a pull request is never vouched for.
 _Avoid_: Red PR, failed PR, broken PR
+
+**Auto-merge**:
+The Factory merging a pull request itself, without a person. It happens only when the project has opted in and the Factory vouches for the pull request, and it closes the Spec without it ever being In review.
+_Avoid_: Self-merge, auto-approve (nothing is approved in a person's name)
