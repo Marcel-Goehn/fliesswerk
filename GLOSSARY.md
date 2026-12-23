@@ -53,16 +53,28 @@ The fixed, ordered Steps that work goes through, the same for every project. The
 _Avoid_: Workflow, flow, process
 
 **Step**:
-One part of a Pipeline, with one job, a defined input and a defined way it ends. An **agent Step** runs agent sessions with fixed prompts (implement and fix run one, review runs one per Review axis and more to verify the Findings); a **code Step** is done by the Factory itself, without an agent (verify, opening the pull request). A Step may be turned off only if it gates nothing a pull request's trust rests on (intake, which judges a Ticket before it is implemented, is the only one).
+One part of a Pipeline, with one job, a defined input and a defined way it ends. An **agent Step** runs Sessions with fixed prompts (implement and fix run one, review runs one per Review axis and more to verify the Findings); a **code Step** is done by the Factory itself, without a Session (verify, opening the pull request). A Step may be turned off only if it gates nothing a pull request's trust rests on (intake, which judges a Ticket before it is implemented, is the only one).
 _Avoid_: Phase, stage, agent run
 
+**Session**:
+One run of the Harness, with one prompt and one report at its end. A Step runs none, one or several.
+_Avoid_: Step (for a single Harness run), agent run, invocation
+
+**Step record**:
+What the Factory keeps about a Step that ran: the commit it ran on, how it ended, and the Risk reasons and evidence it added. Later Steps and later Runs read it.
+_Avoid_: Step result, state, log (the Run log is for people)
+
 **Harness**:
-The agent program that carries out a Step, e.g. Claude Code, Codex, Pi. Distinct from the model provider it talks to (Anthropic, Bedrock, OpenRouter, …).
+The agent program that runs a Session, e.g. Claude Code, Codex, Pi. Distinct from the model provider it talks to (Anthropic, Bedrock, OpenRouter, …).
 _Avoid_: Agent provider, agent CLI, model (when the program is meant)
 
 **Tracker**:
 The issue tracker the Factory reads Specs and Tickets from and reports back to (GitHub Issues in v1). Like the Harness, it can be swapped for another one.
 _Avoid_: Issue source, backend, provider
+
+**Code host**:
+Where the project's repository, its pull requests and their CI checks live (GitHub in v1). Distinct from the Tracker, where the Specs and Tickets live, even when one product is both.
+_Avoid_: Host (that is the user's machine), forge, git host, Tracker (for pull requests)
 
 **Feedback command**:
 A project command that tells the agent whether its change works (e.g. tests, type check, lint). Declared once per project and made available to every Step.
